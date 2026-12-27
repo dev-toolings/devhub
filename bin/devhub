@@ -43,8 +43,13 @@ ensure_files() {
   [ -f "$ENV_FILE" ] || { echo "Env file not found: $ENV_FILE" >&2; exit 1; }
 }
 
+VOLUME_OVERRIDE=""
 dc() {
-  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+  if [ -n "${VOLUME_OVERRIDE:-}" ]; then
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f - "$@" <<< "$VOLUME_OVERRIDE"
+  else
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+  fi
 }
 
 ensure_network() {
@@ -76,6 +81,45 @@ open_url() {
 
 compose_config() {
   COMPOSE_PROFILES="$ALL_PROFILES" dc config --format json
+}
+
+# Reuse the physical names without ever creating a missing legacy store.
+check_volumes() {
+  local volumes containers prefix=devhub mappings container key target name info previous
+  volumes="$(docker volume ls --format '{{.Name}}')"
+  containers="$(docker ps -a --format '{{.Names}} {{.Label "com.docker.compose.project"}}')"
+  if grep -q '^dev-infra_infra_.*_data$' <<<"$volumes"; then
+    prefix=dev-infra
+    if grep -q '^devhub_infra_.*_data$' <<<"$volumes"; then
+      echo "Both shared volume sets exist. Check the mounts before switching." >&2
+      return 1
+    fi
+  elif [ "$1" != volumes ] && ! grep -q '^devhub_infra_.*_data$' <<<"$volumes" && ! grep -Eq '^infra-.* (dev-infra|devhub)$' <<<"$containers"; then
+    return 0
+  fi
+  mappings="$(compose_config | jq -er '.services[] | .container_name as $c | .volumes[]? | select(.type == "volume") | [$c,.source,.target] | @tsv')"
+  while IFS=$'\t' read -r container key target; do
+    name="${prefix}_$key"
+    previous="$(awk -v c="$container" '$1==c {print $2}' <<<"$containers")"
+    if [ "$prefix" = dev-infra ] || [ -n "$previous" ]; then
+      grep -Fxq "$name" <<<"$volumes" || { echo "Missing shared volume $name. Check the existing installation." >&2; return 1; }
+    fi
+    if [ -n "$previous" ]; then
+      info="$(docker inspect --format '{{json .Mounts}}' "$container")"
+      jq -e --arg name "$name" --arg target "$target" 'any(.[]; .Name == $name and .Destination == $target)' <<<"$info" >/dev/null ||
+        { echo "Unexpected mount for $container at $target." >&2; return 1; }
+    fi
+    if [ "$1" = volumes ]; then echo "$container $target -> $name"; fi
+  done <<<"$mappings"
+  if [ "$prefix" = dev-infra ]; then
+    VOLUME_OVERRIDE="$(jq -Rn '{volumes: [inputs | split("\t")[1] | {key:.,value:{name:("dev-infra_"+.),external:true}}] | from_entries}' <<<"$mappings")"
+    compose_config | jq -e '.name == "devhub" and all(.volumes[]; .external and (.name | startswith("dev-infra_")))' >/dev/null ||
+      { echo "Cannot confirm the legacy volume mapping." >&2; return 1; }
+  fi
+  if grep -Eq '^infra-.* dev-infra$' <<<"$containers"; then
+    echo "Old containers still own the service names. Follow docs/maintenance.md before switching." >&2
+    [ "$1" = volumes ] || return 1
+  fi
 }
 
 print_ports() {
@@ -136,6 +180,7 @@ cmd_up() {
     esac
   done
 
+  check_volumes up
   ensure_network
   local profile_csv
   profile_csv="$(join_profiles "${profiles[@]}")"
@@ -248,6 +293,7 @@ cmd_help() {
 Usage: devhub <command> [options]
 
 Commands:
+  infra volumes                       Check legacy and current shared data mounts
   up [--with profile[,profile]]        Start shared services (default: core,async)
   down                                Stop/remove shared services
   restart                             Restart shared services (core,async)
@@ -271,6 +317,7 @@ Commands:
   env create|integrate PROJECT        Use --feature, --mission, --profile and pinned refs
   env adopt PROJECT [--apply]         Review a registered project's runtime recipe
   env list|status|start|resume|stop|destroy  Inspect, recover or retire an environment
+  env test ID                         Run the suite in place, including Code missions
   env machine --help                  Operator-managed disposable VM with pvecli
   env --help                          Idempotency, preview, logs, exec, test, reconcile and JSON
   exec <project> -- <command>         Run a command in the app container of a Docker project
@@ -324,7 +371,7 @@ main() {
       cmd_version
       exit 0
       ;;
-    up|down|restart|ps|logs|open|db|doctor) ;;
+    up|down|restart|ps|logs|open|db|doctor|volumes) ;;
     *)
       echo "Unknown command: $cmd" >&2
       cmd_help
@@ -333,14 +380,18 @@ main() {
   esac
 
   require_cmd docker
-  case "$cmd" in open|doctor) require_cmd jq ;; esac
+  case "$cmd" in open|doctor|up|restart|db|volumes) require_cmd jq ;; esac
   # Diagnostics must not create local configuration on a fresh checkout.
-  if [ "$cmd" = doctor ] && [ ! -f "$ENV_FILE" ]; then
+  if { [ "$cmd" = doctor ] || [ "$cmd" = volumes ]; } && [ ! -f "$ENV_FILE" ]; then
     ENV_FILE="$DEVHUB_DIR/.env.example"
   fi
   ensure_files
+  case "$cmd" in
+    restart|db|volumes) check_volumes "$cmd" ;;
+  esac
 
   case "$cmd" in
+    volumes) return 0 ;;
     up) cmd_up "$@" ;;
     down) cmd_down ;;
     restart) cmd_restart "$@" ;;

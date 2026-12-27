@@ -62,6 +62,8 @@ function feature(env: Environment) {
   return {
     id: env.id, project: env.project, feature: env.feature, mission: env.mission, profile: env.profile,
     desired: env.desired, observed: env.observed, lastCheck: env.lastCheck,
+    assignment: env.assignment, suite: env.suite, testsAvailable: env.testsAvailable,
+    revision: env.revision, review: env.reviews?.at(-1), reviewState: env.reviewState, approvalBlock: env.approvalBlock, cleanupPending: env.cleanupPending,
     operation: operation && {
       id: operation.id, action: operation.action, state: operation.state, step: operation.step,
       startedAt: operation.startedAt, updatedAt: operation.updatedAt, error: operation.error && { code: operation.error.code },
@@ -88,7 +90,7 @@ function createRefs(args: Fields): CreateEnvironment["refs"] {
   return { ...(base ? { "*": base } : {}), ...refs } as Record<string, string>;
 }
 
-export function mcpTools(services: AppServices, scope?: McpScope): Tool[] {
+export function mcpTools(services: AppServices, scope?: McpScope, client: { name?: string } = {}): Tool[] {
   const selected = validScope(scope);
   if (!selected) return [];
   const assignment = "project" in selected ? selected : undefined;
@@ -106,6 +108,17 @@ export function mcpTools(services: AppServices, scope?: McpScope): Tool[] {
     }
     return data;
   };
+  const claim = (env: Environment, args: Fields) => {
+    checkOwned(env);
+    const agent = arg<string | undefined>(args, "agent", "string", true)?.trim() || client.name;
+    const host = features();
+    if (assignment && host.assign && agent && agent.length <= 80 && !/[\x00-\x1f\x7f]/.test(agent) &&
+        env.desired !== "destroyed" && env.operation?.state !== "failed" && env.operation?.state !== "interrupted") {
+      return result(host.assign(env.id, { mode: "auto", name: agent }, true));
+    }
+    return result(env);
+  };
+  const agentField = assignment ? { agent: string("Agent label for automatic assignment, defaults to client name") } : {};
   const target = (args: Fields) => {
     const id = arg<string>(args, "id", "string");
     const host = features();
@@ -164,20 +177,20 @@ export function mcpTools(services: AppServices, scope?: McpScope): Tool[] {
           project: plan.project, feature: plan.feature, mission: plan.mission, profile: plan.profile,
           repos: plan.repos.map(({ name, ref, sha, branch }) => ({ name, ref, sha, branch })),
           services: plan.services, data: plan.data, routes: plan.routes, resources: plan.resources, isolation: plan.isolation,
-          internet: plan.internet, dataImages: plan.dataImages, nativeServices: plan.nativeServices, databaseMode: plan.databaseMode,
+          testsAvailable: plan.testsAvailable, internet: plan.internet, dataImages: plan.dataImages, nativeServices: plan.nativeServices, databaseMode: plan.databaseMode,
         };
       },
     },
     {
       name: "feature_create", description: "Create a feature on new worktrees with the selected code, tests or application profile. Edit the code in the returned worktree paths.",
-      inputSchema: object({ ...createFields, idempotencyKey: string("Reuse the same key and inputs when retransmitting a create") }, createRequired),
+      inputSchema: object({ ...createFields, ...agentField, idempotencyKey: string("Reuse the same key and inputs when retransmitting a create") }, createRequired),
       call: async (args) => {
         const input = createInput(args);
         const host = features();
         if ((assignment || input.mission !== undefined || input.profile !== undefined || input.newBranch !== undefined) && !host.plan) {
           return updateRequired();
         }
-        return result(await host.create(input));
+        return claim(await host.create(input), args);
       },
     },
     {
@@ -189,7 +202,7 @@ export function mcpTools(services: AppServices, scope?: McpScope): Tool[] {
     },
     {
       name: "feature_handoff", description: "Recover a mission's worktrees, revisions, checks, data inventory and URLs. The ID defaults to the assigned mission's sole environment.",
-      inputSchema: object(idSchema, assignment ? [] : ["id"]),
+      inputSchema: object({ ...idSchema, ...agentField }, assignment ? [] : ["id"]),
       call: async (args) => {
         if (assignment && args.id === undefined) {
           const matches = features().list().filter(owns);
@@ -200,7 +213,16 @@ export function mcpTools(services: AppServices, scope?: McpScope): Tool[] {
           args = { id: candidates[0]!.id };
         }
         const { host, id } = target(args);
-        return result(await host.status(id));
+        return claim(await host.status(id), args);
+      },
+    },
+    {
+      name: "feature_submit", description: "Submit the current checkout for operator review. Only the operator can approve.",
+      inputSchema: object({ ...idSchema, comment: string("Summary of changes") }, ["id"]),
+      call: async (args) => {
+        const { host, id } = target(args);
+        if (!host.review) return updateRequired();
+        return feature(checkOwned(await host.review(id, { action: "submit", comment: arg(args, "comment", "string", true) })));
       },
     },
     {
@@ -363,12 +385,17 @@ export async function handleMcp(message: unknown, tools: Tool[]): Promise<Record
 export async function serveMcp(services: AppServices, scope?: McpScope): Promise<number> {
   const selected = validScope(scope);
   if (!selected) throw new DevHubError("Use --project and --mission together, or explicitly select --operator", "scope_required");
-  const tools = mcpTools(services, selected);
+  const client: { name?: string } = {};
+  const tools = mcpTools(services, selected, client);
   const lines = createInterface({ input: process.stdin });
   for await (const line of lines) {
     if (!line.trim()) continue;
     let request: unknown;
     try { request = JSON.parse(line); } catch { process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } })}\n`); continue; }
+    if (isRecord(request) && request.method === "initialize" && isRecord(request.params) && isRecord(request.params.clientInfo)) {
+      const label = request.params.clientInfo.name;
+      if (typeof label === "string") client.name = label.trim();
+    }
     const response = await handleMcp(request, tools);
     if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
   }

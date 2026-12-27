@@ -5,6 +5,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { DevHubError, type CatalogPort, type Executor, type ExecResult } from "@devhub/contracts";
 import { gitRun, gitObjectId } from "../git";
 import { checkoutRoot, inspectCheckout } from "./checkout";
+import type { MissionAssignment, MissionReview, MissionSuite } from "@devhub/contracts";
+import { snapshot, changesFor, type Baseline } from "./revisions";
 import { MissionNative } from "./native";
 import { adoptedRecipe, adoptProject } from "./adopt";
 import { combineRevisions } from "./integration";
@@ -35,6 +37,8 @@ type RecordEntry = Environment & {
   stopRetry?: { attempts: number; retryAt: number };
   pendingDestroy?: DestroyOptions;
   buildRequested?: boolean;
+  initialFiles?: Baseline;
+  testRecipeHash?: string;
 };
 type OperationAction = EnvironmentOperation["action"];
 type Step = Recipe["steps"][number];
@@ -86,9 +90,16 @@ function inspectError(error: unknown): { code: string; message: string } {
 }
 type Scheduler = NonNullable<Environment["idle"]>["scheduler"];
 function publicly(entry: RecordEntry, scheduler: Scheduler): Environment {
-  const { recipe, keyHash, requestHash, copied, worktreeRoot, checksPassed, stopRetry, pendingDestroy, buildRequested, ...environment } = entry;
+  const { recipe, keyHash, requestHash, copied, worktreeRoot, checksPassed, stopRetry, pendingDestroy, buildRequested, initialFiles, testRecipeHash, ...environment } = entry;
   const eligible = Date.parse(entry.activeAt) + entry.idleMinutes * 60_000;
   return { ...environment, idle: { scheduler, ...(entry.desired === "running" && Number.isFinite(eligible) ? { eligibleAt: new Date(eligible).toISOString() } : {}) } };
+}
+function approvalBlock(entry: RecordEntry): Environment["approvalBlock"] {
+  if (!entry.testsAvailable) return "no_suite";
+  if (!entry.revision) return "unverified";
+  if (!entry.suite) return "not_tested";
+  if (entry.suite.state !== "succeeded") return entry.suite.state;
+  if (entry.suite.revision !== entry.revision) return "stale";
 }
 function stopAttention(entry: RecordEntry): Environment["observationError"] {
   if (entry.desired === "stopped" && entry.stopRetry?.attempts === stopAttemptLimit) {
@@ -208,7 +219,15 @@ export class Environments {
   }
   private entries(): RecordEntry[] { return this.options.catalog.listRecords<RecordEntry>(registry); }
   private present(entry: RecordEntry, scheduler: Scheduler = this.options.serverReconciles ? "server" : "unknown"): Environment {
-    return publicly(entry, scheduler);
+    const env = publicly(entry, scheduler);
+    if (entry.mission) {
+      env.assignment = this.options.catalog.getRecord<MissionAssignment>("mission_assignment", entry.id);
+      env.approvalBlock = approvalBlock(entry);
+      const review = entry.reviews?.at(-1);
+      env.reviewState = review?.action === "approve" && (review.invalidatedAt || review.revision !== entry.revision || env.approvalBlock)
+        ? "stale" : review?.action;
+    }
+    return env;
   }
   /** The one-minute user timer stops idle features sooner than the server's 15-minute pass, so it wins when active. */
   private async scheduler(): Promise<Scheduler> {
@@ -226,6 +245,94 @@ export class Environments {
     return this.entries().map((entry) => this.present(entry, scheduler));
   }
   private save(entry: RecordEntry): void { this.options.catalog.putRecord(registry, entry.id, JSON.parse(JSON.stringify(entry))); }
+
+  private mission(id: string) {
+    const entry = this.entry(id);
+    if (!entry.mission || entry.desired === "destroyed") fail("Select an active mission", "mission_not_found");
+    return entry;
+  }
+
+  assign(id: string, value: MissionAssignment, automatic = false): Environment {
+    const entry = this.mission(id);
+    const name = value.name?.trim() || null;
+    if (name && (name.length > 80 || /[\x00-\x1f\x7f]/.test(name))) fail("Invalid agent name", "invalid_assignment", 400);
+    this.options.catalog.updateRecord<MissionAssignment>("mission_assignment", id, (current) => {
+      if (automatic && (current?.mode === "manual" || current?.name)) return current;
+      return { mode: value.mode, name: name ? redactText(name) : null };
+    });
+    return this.present(entry);
+  }
+
+  private async revision(entry: RecordEntry) {
+    entry.revision = undefined;
+    for (const repo of entry.repos) await this.refreshRepo(repo);
+    const state = await snapshot(this.run, entry.repos);
+    entry.revision = state.revision;
+    entry.reviewedAt = now();
+    const previous = entry.reviews?.at(-1);
+    if (previous?.action === "approve" && previous.revision !== state.revision) previous.invalidatedAt ??= entry.reviewedAt;
+    if (entry.suite?.state === "succeeded" && entry.suite.revision !== state.revision) entry.suite.state = "stale";
+    return state;
+  }
+
+  async changes(id: string) {
+    this.mission(id);
+    return this.lock(id, async () => {
+      const entry = this.mission(id);
+      const current = await this.revision(entry);
+      const result = await changesFor(this.run, current, entry.initialFiles, entry.copied);
+      if ((await this.revision(entry)).revision !== result.revision) fail("The checkout changed during comparison", "revision_changed");
+      this.save(entry);
+      return result;
+    }, 3);
+  }
+
+  async review(id: string, decision: Omit<MissionReview, "at">) {
+    this.mission(id);
+    return this.lock(id, async () => {
+      const entry = this.mission(id);
+      this.markInterrupted(entry);
+      const comment = decision.comment?.trim();
+      if (decision.action === "changes" && !comment) fail("Describe the requested changes", "invalid_review", 400);
+      if (comment && comment.length > 2000) fail("Review comment too long", "invalid_review", 400);
+      try { await this.revision(entry); }
+      catch {
+        if (decision.action !== "changes") {
+          this.save(entry);
+          fail("Cannot verify the current version", "revision_unavailable");
+        }
+      }
+      entry.testsAvailable = this.testSupport(entry);
+      this.save(entry);
+      if (decision.action === "approve") {
+        if (!entry.revision || decision.revision !== entry.revision) fail("Review the current changes again", "revision_changed");
+        if (approvalBlock(entry)) {
+          fail("The complete suite must pass on this version", "tests_required");
+        }
+      }
+      (entry.reviews ??= []).push({ action: decision.action, revision: entry.revision, at: now(),
+        ...(comment ? { comment: this.redact(entry, comment) } : {}) });
+      this.save(entry);
+      return this.present(entry);
+    }, 3);
+  }
+
+  private codeTests(project: string, repos: EnvironmentRepo[]) {
+    const recipe = selectProfile(this.recipe(project, false, true), { project, feature: "test", profile: "tests" });
+    if (repos.length !== Object.keys(recipe.repositories).length || repos.some(repo =>
+      recipe.repositories[repo.name]?.path !== repo.source || (repo.external && recipe.localFiles.some(file => file.repository === repo.name)))) {
+      fail("Test recipe does not match these checkouts", "checkout_mismatch");
+    }
+    return recipe;
+  }
+
+  private testSupport(entry: Pick<RecordEntry, "project" | "profile" | "repos" | "recipe" | "testRecipeHash">) {
+    if (entry.profile !== "code") return entry.recipe.steps.some(step => step.phase === "test");
+    try {
+      const recipe = this.codeTests(entry.project, entry.repos);
+      return !entry.testRecipeHash || entry.testRecipeHash === sha256(JSON.stringify(recipe));
+    } catch { return false; }
+  }
 
   private step(entry: RecordEntry, step: string): void {
     Object.assign(entry.operation!, { step, updatedAt: now() });
@@ -307,9 +414,9 @@ export class Environments {
 
   private hasCapacity(id?: string): void {
     const limit = setting("DEVHUB_FEATURE_MAX_ACTIVE", 5, 100);
-    const reserved = this.entries().filter((entry) => entry.id !== id && entry.profile !== "code" && ((entry.desired === "running" && ["creating", "starting", "ready"].includes(entry.observed)) ||
+    const reserved = this.entries().filter((entry) => entry.id !== id && (entry.cleanupPending || entry.profile !== "code" && ((entry.desired === "running" && ["creating", "starting", "ready"].includes(entry.observed)) ||
       entry.observed === "stopping" || entry.observed === "destroying" ||
-      entry.resources.containers.some((container) => container.state === "running" || container.state === "restarting")));
+      entry.resources.containers.some((container) => container.state === "running" || container.state === "restarting"))));
     if (reserved.length >= limit) fail(`The active feature limit (${limit}) has been reached. Stop a feature before starting another.`, "capacity_active", 503);
   }
 
@@ -487,6 +594,7 @@ export class Environments {
     if (input.profile !== "code") this.hasCapacity();
     const repos = await this.resolveRepos("preview", recipe, this.worktreeRoot(false), input, true);
     return { project: input.project, feature: input.feature, mission: input.mission, profile: input.profile ?? "application",
+      testsAvailable: this.testSupport({ project: input.project, profile: input.profile, repos, recipe }),
       repos: repos.map(({ name, source, ref, sha, branch, external, dirty, inputs }) => ({ name, source, ref, sha, branch, external, dirty, inputs })),
       isolation: recipe.isolation, services: recipe.compose.services, data: Object.keys(recipe.data ?? {}), routes: recipe.routes, resources: recipe.resources,
       internet: recipe.internet, dataImages: recipe.data, nativeServices: recipe.native?.map(({ service }) => service),
@@ -545,6 +653,7 @@ export class Environments {
           desired: "running", observed: "creating", recipe, keyHash, requestHash, worktreeRoot: root, buildRequested: input.build === true,
           repos, copied: [], resources: emptyResources(), bootstrap: {}, checksPassed: false,
         };
+        allocated.testsAvailable = this.testSupport(allocated);
         await this.native.reserve(allocated, recipe, this.entries());
         this.save(allocated);
         return allocated;
@@ -616,6 +725,11 @@ export class Environments {
         this.save(entry);
       }, 20);
     }
+    if (entry.mission && !entry.initialFiles && entry.operation?.action === "create") {
+      try { entry.initialFiles = (await this.revision(entry)).baseline; }
+      catch { entry.revision = undefined; }
+      this.save(entry);
+    }
     for (const item of entry.recipe.localFiles) {
       const repo = entry.repos.find(({ name }) => name === item.repository)!;
       const target = join(repo.path, item.target);
@@ -673,7 +787,7 @@ export class Environments {
   }
 
   private async launch(entry: RecordEntry, build: boolean, retryStep?: string): Promise<void> {
-    if (entry.profile === "code") {
+    if (entry.profile === "code" && !entry.cleanupPending) {
       await this.prepare(entry);
       entry.checksPassed = true;
       entry.observed = "ready";
@@ -734,7 +848,7 @@ export class Environments {
       this.step(entry, "check:" + step.id);
       await this.runStep(entry, step);
     }
-    if (entry.profile === "tests") {
+    if (entry.profile === "tests" || entry.cleanupPending) {
       await this.runTests(entry);
     }
     this.step(entry, "preview-route");
@@ -755,8 +869,10 @@ export class Environments {
     if (preview) preview.domainUrl = url;
   }
   private async observe(entry: RecordEntry): Promise<Environment["observationError"]> {
-    if (entry.desired === "running" && entry.mission) {
-      for (const repo of entry.repos) if (repo.prepared && !repo.removed) await this.refreshRepo(repo);
+    if (entry.cleanupPending) await this.releaseTests(entry);
+    if (entry.mission && entry.desired !== "destroyed") {
+      entry.testsAvailable = this.testSupport(entry);
+      if (entry.repos.every(repo => repo.prepared && !repo.removed)) await this.revision(entry);
     }
     if (entry.profile === "code") {
       entry.observed = entry.pendingDestroy || entry.operation?.state === "interrupted" ? "error"
@@ -794,6 +910,9 @@ export class Environments {
   }
   private markInterrupted(entry: RecordEntry): void {
     if (entry.operation?.state === "running" || (entry.observed === "creating" && !entry.operation)) {
+      if (entry.suite && (entry.suite.state === "running" || (entry.operation?.action === "test" && entry.cleanupPending))) {
+        Object.assign(entry.suite, { state: "interrupted", finishedAt: now() });
+      }
       entry.operation = { ...(entry.operation ?? { id: randomUUID(), action: "create", step: "allocation", startedAt: entry.createdAt }),
         state: "interrupted", updatedAt: now(), error: { code: "interrupted", message: "The previous operation was interrupted. Inspect the feature before retrying." } };
       entry.observed = "error";
@@ -828,6 +947,7 @@ export class Environments {
     return this.lock(id, async () => {
       const entry = this.entry(id);
       this.markInterrupted(entry);
+      if (entry.cleanupPending) await this.releaseTests(entry);
       return this.mutateLocked(entry, action, execute);
     });
   }
@@ -840,6 +960,9 @@ export class Environments {
     }
     const started = now();
     entry.operation = { id: randomUUID(), action, state: "running", step: action, startedAt: started, updatedAt: started };
+    if (action === "test" || (entry.profile === "tests" && (action === "create" || action === "start"))) {
+      entry.suite = { state: "running", startedAt: started, steps: [] };
+    }
     entry.activeAt = started;
     delete entry.observationError;
     if (action === "start") {
@@ -864,6 +987,7 @@ export class Environments {
       entry.operation.state = "succeeded";
     } catch (error) {
       const detail = inspectError(error);
+      if (entry.suite?.state === "running") Object.assign(entry.suite, { state: "failed", finishedAt: now(), code: detail.code });
       entry.operation.state = "failed";
       entry.operation.error = { ...detail, message: this.redact(entry, detail.message) };
       this.recordLog(entry, `${detail.code}: ${detail.message}`);
@@ -906,6 +1030,7 @@ export class Environments {
     return this.mutate(id, "stop", async (entry) => this.stopEntry(entry));
   }
   private async stopEntry(entry: RecordEntry): Promise<void> {
+    if (entry.cleanupPending) await this.releaseTests(entry);
     if (entry.profile === "code") {
       if (entry.desired === "stopped") entry.observed = "stopped";
       return;
@@ -1057,12 +1182,58 @@ export class Environments {
     fail(error?.message ?? "Feature command could not run", error?.code ?? "command_failed");
   }
   test(id: string): Promise<Environment> {
-    if (!this.entry(id).recipe.steps.some(({ phase }) => phase === "test")) fail("The recipe has no test command", "unsupported", 400);
-    return this.mutate(id, "test", (entry) => this.runTests(entry));
+    const current = this.entry(id);
+    if (!this.testSupport(current)) fail("No compatible test suite is configured for this checkout", "unsupported", 400);
+    return this.mutate(id, "test", async (entry) => {
+      if (entry.profile !== "code") return this.runTests(entry);
+      if (entry.desired !== "running" || entry.repos.some(repo => !repo.prepared || repo.removed)) {
+        fail("Resume this checkout before testing", "not_ready");
+      }
+      const recipe = this.codeTests(entry.project, entry.repos);
+      await this.revision(entry);
+      const hash = sha256(JSON.stringify(recipe));
+      if (entry.testRecipeHash && entry.testRecipeHash !== hash) fail("Test configuration changed", "recipe_conflict");
+      await this.lock("allocation", () => {
+        this.hasCapacity(entry.id);
+        entry.cleanupPending = true;
+        entry.testsAvailable = true;
+        entry.recipe = recipe;
+        entry.testRecipeHash = hash;
+        this.save(entry);
+      }, 25);
+      try {
+        await this.launch(entry, false);
+      } finally {
+        try { await this.releaseTests(entry); }
+        catch (error) {
+          entry.observationError = inspectError(error);
+          this.recordLog(entry, "Test service cleanup incomplete. Retry stop.");
+          if (entry.suite?.state === "succeeded") throw error;
+        }
+      }
+    });
   }
+
+  private async releaseTests(entry: RecordEntry) {
+    const owned = await this.docker.inspect(entry);
+    await this.docker.stop(owned);
+    await this.docker.remove(owned, false);
+    entry.resources = await this.docker.inspect(entry);
+    if (entry.resources.containers.length || entry.resources.networks.length) fail("Test resources remain active", "cleanup_pending");
+    entry.recipe = codeRecipe(entry.recipe.repositories, entry.idleMinutes);
+    delete entry.cleanupPending;
+    this.save(entry);
+  }
+
   private async runTests(entry: RecordEntry): Promise<void> {
-    for (const repo of entry.repos) if (repo.external) await this.refreshRepo(repo);
+    const suite: MissionSuite = entry.suite ??= { state: "running", startedAt: now(), steps: [] };
+    if (entry.mission) {
+      const before = await this.revision(entry);
+      suite.revision = before.revision;
+      suite.fingerprints = before.fingerprints;
+    }
     for (const step of entry.recipe.steps.filter(({ phase }) => phase === "test")) {
+      suite.steps.push(step.id);
       this.step(entry, "test:" + step.id);
       try {
         await this.runStep(entry, step);
@@ -1072,6 +1243,14 @@ export class Environments {
         throw error;
       }
     }
+    if (!suite.steps.length) fail("The recipe has no test command", "unsupported", 400);
+    if (entry.mission && (await this.revision(entry)).revision !== suite.revision) {
+      suite.state = "stale";
+      suite.finishedAt = now();
+      fail("The code changed during tests", "revision_changed");
+    }
+    suite.state = "succeeded";
+    suite.finishedAt = now();
   }
   async preview(id: string) {
     const entry = await this.status(id);

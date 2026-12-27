@@ -26,6 +26,8 @@ printf '%s\n' "$*" >> "$DOCKER_CALLS"
 case "$1" in
   compose)
     case "$*" in
+      *" -f - config --format json") jq '. + {name:"devhub"}' ; exit 0 ;;
+      *" -f - up -d") jq -e '.volumes.infra_redis_data == {name:"dev-infra_infra_redis_data",external:true}' >/dev/null ; exit ;;
       "compose --env-file ${EXPECTED_ENV_FILE:-$DEVHUB_DIR/.env} -f $DEVHUB_DIR/compose.yml up -d"|"compose --env-file ${EXPECTED_ENV_FILE:-$DEVHUB_DIR/.env} -f $DEVHUB_DIR/compose.yml down"|"compose --env-file ${EXPECTED_ENV_FILE:-$DEVHUB_DIR/.env} -f $DEVHUB_DIR/compose.yml ps"|"compose --env-file ${EXPECTED_ENV_FILE:-$DEVHUB_DIR/.env} -f $DEVHUB_DIR/compose.yml up -d postgres") exit 0 ;;
     esac
     [ "$*" = "compose --env-file ${EXPECTED_ENV_FILE:-$DEVHUB_DIR/.env} -f $DEVHUB_DIR/compose.yml config --format json" ] || exit 97
@@ -40,6 +42,7 @@ case "$1" in
     echo 'dev-shared-net (driver=bridge)'
     ;;
   inspect)
+    if [ "$3" = "{{json .Mounts}}" ]; then printf '%s\n' "$TEST_MOUNTS"; exit; fi
     if [ "${*: -1}" = infra-redis ]; then
       case "${REDIS_STATE:-healthy}" in
         missing) exit 1 ;;
@@ -53,8 +56,10 @@ case "$1" in
       esac
     fi
     ;;
+  volume) printf '%s\n' "${TEST_VOLUMES:-}" ;;
   ps)
     case "$*" in
+      *com.docker.compose.project*) printf '%s\n' "${TEST_CONTAINERS:-}" ;;
       *devhub.service-instance*) [ -z "${INSTANCE:-}" ] || echo "$INSTANCE" ;;
       *) echo infra-postgres ;;
     esac
@@ -146,6 +151,39 @@ SH
   run "$REPO_DIR/bin/devhub" doctor
   [ "$status" -eq 0 ]
   [ ! -e "$DEVHUB_DIR/.env" ]
+}
+
+@test "verified historical mounts are external, mismatches and old containers stop the handover" {
+  export TEST_VOLUMES=dev-infra_infra_redis_data
+  export TEST_CONTAINERS='infra-redis dev-infra'
+  export TEST_MOUNTS='[{"Name":"other","Destination":"/data"}]'
+  echo '{"services":{"redis":{"container_name":"infra-redis","volumes":[{"type":"volume","source":"infra_redis_data","target":"/data"}]}}}' > "$MOCK_CONFIG"
+  run "$REPO_DIR/bin/devhub" infra volumes
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Unexpected mount"* ]]
+  export TEST_MOUNTS='[{"Name":"dev-infra_infra_redis_data","Destination":"/data"}]'
+  run "$REPO_DIR/bin/devhub" restart
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Old containers"* ]]
+  ! grep -Eq ' down$| up -d' "$DOCKER_CALLS"
+  unset TEST_CONTAINERS
+  run "$REPO_DIR/bin/devhub" up
+  [ "$status" -eq 0 ]
+  grep -F -- '-f - up -d' "$DOCKER_CALLS"
+}
+
+@test "ambiguous and partial historical volumes block startup before any restart" {
+  export TEST_VOLUMES=$'dev-infra_infra_mysql_data\ndevhub_infra_mysql_data'
+  run "$REPO_DIR/bin/devhub" restart
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Both shared volume sets"* ]]
+  ! grep -Eq ' down$| up -d' "$DOCKER_CALLS"
+  export TEST_VOLUMES=dev-infra_infra_mysql_data
+  echo '{"services":{"pg":{"container_name":"infra-postgres","volumes":[{"type":"volume","source":"infra_postgres17_data","target":"/data"}]}}}' > "$MOCK_CONFIG"
+  run "$REPO_DIR/bin/devhub" up
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Missing shared volume"* ]]
+  ! grep -Eq ' down$| up -d' "$DOCKER_CALLS"
 }
 
 @test "infra up down and ps preserve original Compose argv and project identity" {

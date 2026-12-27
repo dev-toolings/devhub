@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Bash](https://img.shields.io/badge/Shell-Bash-4EAA25?logo=gnubash&logoColor=white)
-[![CI](https://github.com/dev-toolings/dev-infra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dev-toolings/dev-infra/actions/workflows/ci.yml)
+[![CI](https://github.com/dev-toolings/devhub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dev-toolings/devhub/actions/workflows/ci.yml)
 
 **Run two branches alongside your local app, each with a separate preview and data.
 Share everyday Docker services across your other projects.**
@@ -31,6 +31,13 @@ a project in Docker or native mode and starts it. See
 `devhub import PATH --apply` runs a Hono project with no Compose file in an isolated
 dev container, with its own database, network and port. See
 [docs/devhub.md](docs/devhub.md#import-a-hono-project).
+
+Open **Missions** from a project to preview its Git revisions, services, data and limits.
+Choose Code, Tests or Application. Code starts with Git alone. Run `devhub env test ID`
+or use the panel to start the declared test dependencies on demand in the same checkout.
+The agent submits work with `feature_submit`. Only the operator can approve it, after
+the full suite passes on the exact contents under review, including uncommitted edits.
+A new edit requires another run. Approval never commits or merges files.
 
 Already working in a Git worktree? Approve its parent with `devhub root add PATH`.
 From the checkout, run `devhub env attach --here --mission TASK-42`. It keeps
@@ -176,17 +183,17 @@ to configure an existing app and verify its data.
 **One-liner** (installs the latest release to `~/.local/share/devhub`, no sudo):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dev-toolings/dev-infra/main/install-remote.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dev-toolings/devhub/main/install-remote.sh | bash
 ```
 
 Pin a specific version, or track the bleeding-edge `main` branch:
 
 ```bash
 # exact release
-curl -fsSL https://raw.githubusercontent.com/dev-toolings/dev-infra/main/install-remote.sh | DEVHUB_VERSION=v0.0.1 bash
+curl -fsSL https://raw.githubusercontent.com/dev-toolings/devhub/main/install-remote.sh | DEVHUB_VERSION=v0.0.1 bash
 
 # always-latest development branch (unpinned, not reproducible)
-curl -fsSL https://raw.githubusercontent.com/dev-toolings/dev-infra/main/install-remote.sh | DEVHUB_VERSION=main bash
+curl -fsSL https://raw.githubusercontent.com/dev-toolings/devhub/main/install-remote.sh | DEVHUB_VERSION=main bash
 ```
 
 `DEVHUB_VERSION` defaults to `latest` (newest published GitHub Release). If no
@@ -195,14 +202,14 @@ release exists yet, the installer falls back to `main` with a warning.
 Custom install path:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dev-toolings/dev-infra/main/install-remote.sh | DEVHUB_DIR=~/tools/devhub bash
+curl -fsSL https://raw.githubusercontent.com/dev-toolings/devhub/main/install-remote.sh | DEVHUB_DIR=~/tools/devhub bash
 ```
 
 **Manual** (if you prefer git clone):
 
 ```bash
-git clone git@github.com:dev-toolings/dev-infra.git dev-infra
-cd dev-infra
+git clone git@github.com:dev-toolings/devhub.git devhub
+cd devhub
 make install
 ```
 
@@ -223,6 +230,12 @@ original location. Use `make uninstall` from the active checkout to remove the
 CLI link and unmodified shortcut file. The optional source line in `~/.zshrc`
 can be removed manually. Running applications, user state, worktrees and volumes
 stay in place. Stop features you no longer want running before uninstalling.
+
+### Existing shared installations
+
+The Compose project now defaults to `devhub`. Before switching, follow the
+[volume handover](docs/maintenance.md#switch-to-devhub) and run `devhub infra volumes`.
+Keep the existing volumes. Do not start a second stack against the same data.
 
 ## Quick Start
 

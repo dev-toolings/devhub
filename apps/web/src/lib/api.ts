@@ -11,6 +11,11 @@ import type {
   DirectoryListing,
   CreatePlan,
   Environment,
+  EnvironmentPlan,
+  MissionChanges,
+  MissionAssignment,
+  MissionReview,
+  AdoptionPreview,
   LogEntry,
   Operation,
   Preset,
@@ -129,6 +134,7 @@ export interface SessionState { authenticated: boolean }
 export interface EnvironmentRecipeSummary { id: string }
 export type FeatureEnvironment = Pick<Environment,
   "id" | "project" | "feature" | "observed" | "desired" | "operation" | "observationError" |
+  "suite" | "testsAvailable" | "assignment" | "revision" | "reviewedAt" | "reviews" | "reviewState" | "approvalBlock" | "cleanupPending" |
   "mission" | "profile" | "idle" | "lastCheck" | "configuration" | "preview"
 > & Partial<Pick<Environment, "repos" | "resources" | "activeAt" | "idleMinutes">>;
 
@@ -146,6 +152,18 @@ export const listEnvironmentRecipes = (signal?: AbortSignal) => request<Environm
 export const getEnvironment = (environmentId: string, signal?: AbortSignal) => request<FeatureEnvironment>("GET", `/environments/${id(environmentId)}`, { signal });
 export const previewEnvironment = (environmentId: string, signal?: AbortSignal) => request<NonNullable<FeatureEnvironment["preview"]>>("POST", `/environments/${id(environmentId)}/preview`, { signal });
 export const createEnvironment = (input: CreateEnvironmentInput, signal?: AbortSignal) => request<FeatureEnvironment>("POST", "/environments", { body: input, signal });
+export const planEnvironment = (body: CreateEnvironmentInput) => request<EnvironmentPlan>("POST", "/environments/plan", { body });
+export const adoptEnvironment = (project: string, apply: boolean) =>
+  request<Omit<AdoptionPreview, "recipe"> & { services?: string[] }>("POST", "/environments/adopt", { body: { project, apply } });
+export const getChanges = (key: string, signal: AbortSignal) =>
+  request<MissionChanges>("GET", "/environments/" + id(key) + "/changes", { signal });
+export const getMissionLogs = (key: string, signal: AbortSignal) =>
+  request<{ service: string; stdout: string; stderr: string }[]>("GET", "/environments/" + id(key) + "/logs", { signal });
+export const runSuite = (key: string) => request<FeatureEnvironment>("POST", "/environments/" + id(key) + "/test", { body: {} });
+export const assignMission = (key: string, body: MissionAssignment) =>
+  request<FeatureEnvironment>("POST", "/environments/" + id(key) + "/assignment", { body });
+export const reviewMission = (key: string, body: Omit<MissionReview, "at">) =>
+  request<FeatureEnvironment>("POST", "/environments/" + id(key) + "/review", { body });
 export const startEnvironment = (environmentId: string, build?: boolean, signal?: AbortSignal) => request<FeatureEnvironment>("POST", `/environments/${id(environmentId)}/start`, { body: build === undefined ? {} : { build }, signal });
 export const stopEnvironment = (environmentId: string, signal?: AbortSignal) => request<FeatureEnvironment>("POST", `/environments/${id(environmentId)}/stop`, { signal });
 export const removeEnvironment = (environmentId: string, signal?: AbortSignal) => request<FeatureEnvironment>("DELETE", `/environments/${id(environmentId)}`, { body: {}, signal });

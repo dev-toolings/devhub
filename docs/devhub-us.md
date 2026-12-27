@@ -36,7 +36,7 @@ The manager services are implemented and composed by [apps/devhub/src/main.ts](.
 
 **Dependencies:** Existing Compose and Bash CLI; lead-owned compatibility dispatch.
 
-**Current status:** **Implemented.** The stack and Bash commands are unchanged (checked by `tests/infra-contract.py`). **devhub infra ...** delegates to the Bash implementation with its original arguments and Compose identity (`tests/cli.bats`). Catalog and Runtime refuse shared infrastructure Compose identities (`devhub`, `dev-infra`, `devhub-infra`, `dev-shared-net`, `infra-*`) and shared data volumes; project stop issues only `stop` on the component's own services, and project removal deletes catalog rows only.
+**Current status:** **Implemented.** The shared project defaults to `devhub` and retains container names, service profiles, ports and network (`tests/infra-contract.py`). **devhub infra ...** delegates to Bash and checks shared volume mappings before startup (`tests/cli.bats`). Catalog and Runtime refuse shared infrastructure Compose identities (`devhub`, `dev-infra`, `devhub-infra`, `dev-shared-net`, `infra-*`) and shared data volumes; project stop issues only `stop` on the component's own services, and project removal deletes catalog rows only.
 
 **Current command example:**
 

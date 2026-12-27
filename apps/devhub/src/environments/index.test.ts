@@ -495,3 +495,42 @@ test("destroy without force refuses a large ignored directory with the dirty wor
     expect(existsSync(join(path, "vendor"))).toBe(true);
   } finally { f.close(); }
 });
+
+test("a successful exec cannot replace a failed test suite", async () => {
+  const f = fixture(async (argv) => {
+    const [command, action] = argv.slice(4);
+    if (command === "ps") return { code: 0, stdout: "runner\n", stderr: "" };
+    if (command === "container" && action === "inspect") return { code: 0,
+      stdout: ["runner", "/api", "api", "running", "", "sha256:image", id, composeProject].join("\t"), stderr: "" };
+    return { code: command === "exec" && argv.includes("fail-suite") ? 1 : 0, stdout: "", stderr: "" };
+  }, { configuration: serviceInventory(["api"]) });
+  try {
+    f.entry.recipe.steps.push({ id: "suite", phase: "test", service: "api", argv: ["fail-suite"] });
+    f.catalog.putRecord("feature_environments", id, f.entry);
+    expect((await f.environments.test(id)).operation?.state).toBe("failed");
+    expect((await f.environments.exec(id, "api", ["true"])).code).toBe(0);
+    expect(f.environments.list()[0]?.suite?.state).toBe("failed");
+  } finally { f.close(); }
+});
+
+test("interrupted Code tests recover only temporary resources and release the capacity slot", async () => {
+  let stopped = false, removed = false;
+  const f = fixture(async argv => {
+    const [command, sub] = argv.slice(4);
+    let stdout = "";
+    if (command === "ps" && !removed) stdout = "runner";
+    if (command === "container" && sub === "inspect") stdout = ["runner", "/api", "api", "running", "", "sha256:image", id, composeProject].join("\t");
+    if (command === "stop") stopped = true;
+    if (command === "rm") { expect(stopped).toBe(true); removed = true; }
+    return { code: 0, stdout, stderr: "" };
+  }, { profile: "code", cleanupPending: true, configuration: serviceInventory(["api"]),
+    operation: { id: "interrupted", action: "test", state: "running", step: "suite", startedAt: activeAt, updatedAt: activeAt },
+    suite: { state: "running", startedAt: activeAt, steps: ["suite"] } });
+  try {
+    const result = await f.environments.status(id);
+    expect(result.suite?.state).toBe("interrupted");
+    expect(result.cleanupPending).toBeUndefined();
+    expect(removed).toBe(true);
+    expect(result.activeAt).toBe(activeAt);
+  } finally { f.close(); }
+});

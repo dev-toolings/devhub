@@ -20,7 +20,7 @@ def main_source():
 def render(profile, source=None):
     env = {key: os.environ[key] for key in ("PATH", "HOME", "DOCKER_CONFIG", "XDG_CONFIG_HOME") if key in os.environ}
     env["COMPOSE_PROFILES"] = profile
-    args = ["docker", "compose", "--project-name", "dev-infra", "--project-directory", os.getcwd(), "--env-file", ".env.example", "-f", "-" if source else "compose.yml", "config", "--format", "json"]
+    args = ["docker", "compose", *(["--project-name", "dev-infra"] if source else []), "--project-directory", os.getcwd(), "--env-file", ".env.example", "-f", "-" if source else "compose.yml", "config", "--format", "json"]
     return json.loads(command(args, input=source, env=env))
 
 
@@ -44,13 +44,16 @@ def mounts(name, service):
 
 for profile in ("core", "async", "core,async"):
     before, after = render(profile, source), render(profile)
+    assert after["name"] == "devhub"
+    for key, volume in after["volumes"].items():
+        assert volume["name"] == "devhub_" + key
     renamed = {old: new for (_, old), new in moved_mounts.items()}
     expected_volumes = {renamed.get(name, name): volume for name, volume in before["volumes"].items()}
     current_volumes = {name: volume for name, volume in after["volumes"].items() if name not in added_volumes or name in expected_volumes}
     assert expected_volumes.keys() == current_volumes.keys(), "Volume identity changed"
     for name, volume in expected_volumes.items():
         if name not in renamed.values():
-            assert volume == current_volumes[name], f"Volume {name} changed"
+            assert {**volume, "name": "devhub_" + name} == current_volumes[name], f"Volume {name} changed"
     assert before["networks"] == after["networks"], "Network identity changed"
     assert before["services"].keys() == after["services"].keys() - added_since_baseline, "Profile membership changed"
     for name, service in before["services"].items():

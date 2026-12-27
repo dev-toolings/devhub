@@ -44,7 +44,11 @@ function setup(now = () => Date.now()) {
     },
     create: { plan: async (input: object, draft?: boolean) => ({ ...input, draft }) },
     environments: {
-      plan: async () => { throw new Error("No preview requested"); },
+      plan: async (input: unknown) => ({ input, testsAvailable: false }),
+      adopt: async (project: string) => ({ project, evidence: [], unresolved: ["config"], recipe: { compose: { services: ["app"] } } }),
+      changes: async (id: string) => ({ id, repos: [] }),
+      assign: (id: string, assignment: unknown) => ({ id, assignment }),
+      review: async (id: string, decision: unknown) => ({ id, decision }),
       list: () => [{ id: environmentId, observed: "ready" }, ...variants], recipes: () => [{ id: "checkout" }],
       create: async (input: unknown) => { envCalls.push(["create", input]); return { id: environmentId, observed: "error", operation: { state: "failed", step: "test", error: { code: "step_failed", message: "test failed" } } }; },
       status: async (id: string) => { envCalls.push(["status", id]); return { id, observed: "ready" }; },
@@ -108,6 +112,24 @@ describe("local API authentication", () => {
       expect((await create(invalid)).status).toBe(400);
     }
     expect(context.envCalls).toHaveLength(1);
+  });
+
+  test("mission routes validate input and keep the authenticated envelope", async () => {
+    const context = setup();
+    const base = "/api/v1/environments";
+    const detail = base + "/" + context.environmentId;
+    expect((await context.request(detail + "/changes")).status).toBe(401);
+    const { auth } = await paired(context);
+    const post = (url: string, body: unknown) => context.request(url, { method: "POST", headers: auth, body: JSON.stringify(body) });
+    expect(await (await post(base + "/plan", { project: "shop", feature: "cart", profile: "code" })).json()).toMatchObject({ version: 1, data: { testsAvailable: false } });
+    expect((await post(base + "/plan", { project: "shop", feature: "x", allowNative: true })).status).toBe(400);
+    expect((await post(base + "/adopt", { project: "shop", apply: false })).status).toBe(200);
+    expect((await post(base + "/adopt", { project: "shop", apply: true, corrections: "file" })).status).toBe(400);
+    expect((await context.request(detail + "/changes", { headers: auth })).status).toBe(200);
+    expect((await post(detail + "/assignment", { mode: "manual", name: null })).status).toBe(200);
+    expect((await post(detail + "/assignment", { mode: "auto", name: "x" })).status).toBe(400);
+    expect((await post(detail + "/review", { action: "approve" })).status).toBe(400);
+    expect((await post(detail + "/review", { action: "changes", comment: "Correct totals" })).status).toBe(200);
   });
 
   test("creates and reads feature environments through versioned authenticated responses", async () => {

@@ -1,4 +1,4 @@
-.PHONY: help install check-install uninstall dev stop restart ps logs doctor pair db-create db-list test mission-check feature-env-test version release
+.PHONY: help volumes install check-install uninstall dev stop restart ps logs doctor pair db-create db-list test mission-check feature-env-test version release
 
 DEVHUB := ./bin/devhub
 BUMP ?= patch
@@ -35,6 +35,9 @@ stop: ## Stop shared containers, keep volumes
 
 restart: ## Restart core and async
 	@$(DEVHUB) restart
+
+volumes: ## Check shared volume mappings before switching to devhub
+	@$(DEVHUB) infra volumes
 
 ps: ## Show service status
 	@$(DEVHUB) ps

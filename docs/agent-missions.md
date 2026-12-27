@@ -37,7 +37,7 @@ Choose the profile that fits the request.
 
 | Profile | Resources |
 |---|---|
-| `code` | Git worktrees only |
+| `code` | Git at creation. Run the declared suite on demand in the same checkout. |
 | `tests` | Only the dependencies and checks declared for testing |
 | `application` | The application recipe and its configured preview routes |
 
@@ -63,6 +63,17 @@ settings before creation to see the branch, services and limits. Then call
   "idempotencyKey": "fix-login-application-1"
 }
 ```
+
+Scoped `feature_create` and `feature_handoff` accept an optional `agent` label.
+The client name from initialization is the fallback. The first valid label claims
+an unassigned mission. The operator can replace or remove it in Missions.
+A manual choice survives reconnection until the operator restores automatic mode.
+This label grants no access. The project and mission scope still controls each call.
+
+Submit the current work with `feature_submit` and its environment ID. An optional
+`comment` summarizes the work. On reconnect, check `review` in `feature_handoff`
+for corrections and `suite` for the latest test result. Only the operator can
+approve. Changing any repository requires a fresh run and review.
 
 Use `refs` for Git refs by repository name in a multi-repository recipe.
 Work in the paths under `worktrees` and use the ID on subsequent tool calls.
