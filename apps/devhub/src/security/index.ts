@@ -21,7 +21,7 @@ const RECORD_MAPPING = "security-change-mappings";
 const MAX_SCANS = 200;
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const PROTECTED = new Set(["devhub", "dev-infra", "devhub-infra"]);
+const PROTECTED = new Set(["devhub", "devhub-infra"]);
 const within = (path: string, root: string) => { const rel = relative(root, path); return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)); };
 const fail = (message: string, code = "maintenance", status = 400) => new DevHubError(message, code, status);
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");

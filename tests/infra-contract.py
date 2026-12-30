@@ -20,7 +20,7 @@ def main_source():
 def render(profile, source=None):
     env = {key: os.environ[key] for key in ("PATH", "HOME", "DOCKER_CONFIG", "XDG_CONFIG_HOME") if key in os.environ}
     env["COMPOSE_PROFILES"] = profile
-    args = ["docker", "compose", *(["--project-name", "dev-infra"] if source else []), "--project-directory", os.getcwd(), "--env-file", ".env.example", "-f", "-" if source else "compose.yml", "config", "--format", "json"]
+    args = ["docker", "compose", *(["--project-name", "devhub"] if source else []), "--project-directory", os.getcwd(), "--env-file", ".env.example", "-f", "-" if source else "compose.yml", "config", "--format", "json"]
     return json.loads(command(args, input=source, env=env))
 
 

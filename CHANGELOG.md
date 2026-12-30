@@ -126,8 +126,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`devhub serve`, `devhub pair`) and a connected React control panel.
 
 ### Changed
-- The repository and shared Compose project default to `devhub`. Check
-  existing mounts with `devhub infra volumes` before switching.
+- The repository and shared Compose project are named `devhub`. Volumes created
+  under an earlier project name are no longer detected: copy their data to
+  the `devhub_infra_*` volumes before updating.
 - Installation preserves customized shell shortcuts. Uninstall leaves edited
   shortcuts and installations owned by another checkout alone.
 - Docker health inspection now handles services without a health check on Docker 29.
