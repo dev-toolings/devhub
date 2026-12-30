@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_SLUG="dev-toolings/dev-infra"
+REPO_SLUG="dev-toolings/devhub"
 REPO_URL="https://github.com/${REPO_SLUG}.git"
 # Which version to install: "latest" (newest release, default), "vX.Y.Z", or "main".
 DEVHUB_VERSION="${DEVHUB_VERSION:-latest}"
@@ -161,7 +161,7 @@ summary() {
   dim "  Aliases    $ZSH_SNIPPET_FILE"
   echo ""
 
-  if echo "$PATH" | tr ':' '\n' | grep -qx "$BIN_DIR"; then
+  if [[ ":$PATH:" == *":$BIN_DIR:"* ]]; then
     info "Run: source ~/.zshrc && devhub up"
   else
     warn "$BIN_DIR is not in your PATH."

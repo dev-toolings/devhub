@@ -49,7 +49,7 @@ and retirement frees the checkout for another mission.
 
 | Profile | Behavior |
 | --- | --- |
-| `code` | Git only. This is the default for `attach`. No application, data service, Docker check or host shell is needed. |
+| `code` | Default for `attach`. Starts with Git only. For a compatible recipe, `env test ID` starts the test services in place, runs the suite and releases temporary containers and networks. Named volumes stay intact. |
 | `tests` | Starts the selected Compose services and private data, runs bootstrap, checks and tests, and omits the browser gateway and native services. Use `env test ID` to run the test steps again. |
 | `application` | Default for `create` and `integrate`. Starts the recipe, runs checks and publishes configured previews. Run the test phase separately. |
 
@@ -255,7 +255,7 @@ python3 tests/feature-hmr.py
 
 Pass `--five` to create five feature environments concurrently. Use `devhub env timer-install` to enable periodic reconciliation separately.
 
-The two-feature run starts a disposable primary app against the source checkout and checks its response after removing a feature. Both runs check that the existing `dev-infra` containers remain running. It checks fixture image IDs before removing the fixture-specific tags. It never removes images from other projects.
+The two-feature run starts a disposable primary app against the source checkout and checks its response after removing a feature. Both runs check that the existing `devhub` containers remain running. It checks fixture image IDs before removing the fixture-specific tags. It never removes images from other projects.
 
 ## A feature of a DevHub project
 
@@ -458,6 +458,21 @@ purge, force and resuming a deletion remain outside its tools.
 
 The paired loopback controller uses `/api/v1/environments`. GET lists, POST creates, and GET or DELETE on `/:id` reads or removes. POST to `/:id/start`, `stop`, `exec`, `test` and `preview` uses JSON bodies. GET `/:id/logs?service=api&tail=100` reads logs. Create accepts optional `mission`, `profile` and `newBranch` fields and the idempotency
 key in the request body or `Idempotency-Key` header. The panel omits unused options.
+The Missions page keeps `/environments` and opens details at `/environments/:id`.
+The existing paired API also provides these operations.
+
+| Request | Purpose |
+| --- | --- |
+| POST `/plan` | Preview the creation input. Confirm with the displayed commit IDs as refs. |
+| POST `/adopt` | Inspect a registered project with `project` and `apply: false`. Save a resolved recipe with `apply: true`. |
+| GET `/:id/changes` | Compare committed, staged, unstaged and untracked files. Returns a content revision for review. |
+| POST `/:id/assignment` | Set `mode` to `manual` with a name or null. Use `auto` and null to release the assignment. |
+| POST `/:id/review` | Submit work, request `changes` with a comment, or `approve` with the exact displayed revision. |
+
+Approval requires the latest complete suite to have passed on that revision.
+A successful command alone never qualifies. History stays in the local catalog.
+Private paths, binary content and oversized diffs can be withheld from the comparison.
+
 An older server may omit idle state and named URLs. Treat missing status as unknown.
 Host paths, native approval, managed database copying and guest management are CLI options. Use the existing DevHub session and Origin controls. Host-level timer installation stays on the CLI.
 

@@ -48,7 +48,7 @@ export interface AppShellProps {
 
 const navigation: { id: AppView; label: string; icon: typeof FolderKanban }[] = [
   { id: "projects", label: t("Projects"), icon: FolderKanban },
-  { id: "environments", label: t("Feature environments"), icon: GitBranch },
+  { id: "environments", label: t("Missions"), icon: GitBranch },
   { id: "containers", label: t("Containers"), icon: Box },
   { id: "logs", label: t("Logs"), icon: Logs },
   { id: "maintenance", label: t("Maintenance"), icon: ShieldCheck },

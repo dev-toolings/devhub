@@ -76,6 +76,15 @@ for id in "$a" "$b"; do
 done
 ```
 
+In Missions, filter on the trial project. Assign each mission to a different
+agent and verify the selection after an MCP reconnect. In the first checkout,
+edit one tracked file without committing. Approval must be blocked. Rerun its
+suite, inspect the changes and approve. Edit the same file again. Reopen the
+comparison and verify both the outdated test result and the need for another
+review. Request a correction and confirm that the next handoff includes it.
+Repeat with a Code mission and check that test containers disappear after
+each attempt while its checkout and named volumes remain.
+
 Verify that the schema step finished before the worker became ready. Record
 Docker memory use by environment. Each command below checks SQL and Redis
 markers plus delivery through its private RabbitMQ queue. Repeating the

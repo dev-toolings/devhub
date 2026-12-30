@@ -289,6 +289,15 @@ export function ProjectDetail({ project, status, statusLoading = false, operatio
         <ProjectActions project={project} states={states} statusLoading={statusLoading} url={liveUrl} busy={project.components.some((component) => busyComponentIds.includes(component.id))} onAction={onAction} />
       </header>
 
+      <nav className="flex flex-wrap gap-2" aria-label={t("Missions")}>
+        <Button asChild variant="outline" className="min-h-11 md:min-h-8">
+          <a href={routePath({ view: "environments", missionProject: project.id, newMission: true })}>{t("New mission")}</a>
+        </Button>
+        <Button asChild variant="ghost" className="min-h-11 md:min-h-8">
+          <a href={routePath({ view: "environments", missionProject: project.id })}>{t("View missions")}</a>
+        </Button>
+      </nav>
+
       <section className="space-y-2" aria-labelledby="components-heading">
         <h2 id="components-heading" className="text-sm font-semibold">{t("Components")}</h2>
         {project.components.length === 0 ? (

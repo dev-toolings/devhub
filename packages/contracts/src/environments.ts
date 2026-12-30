@@ -113,7 +113,38 @@ export interface Preview {
   /** Stable browser origins by route host label. */
   urls?: Record<string, string>;
 }
+export interface MissionAssignment { mode: "auto" | "manual"; name: string | null }
+export interface MissionReview {
+  action: "submit" | "changes" | "approve";
+  revision?: string;
+  comment?: string;
+  at: string;
+  invalidatedAt?: string;
+}
+export interface MissionSuite {
+  state: "running" | "succeeded" | "failed" | "interrupted" | "stale";
+  startedAt: string; finishedAt?: string; steps: string[]; code?: string;
+  revision?: string;
+  fingerprints?: Record<string, string>;
+}
+export interface MissionChanges {
+  revision: string;
+  repos: {
+    name: string; base: string; head: string; commits: string[];
+    files: { path: string; stage: "committed" | "staged" | "local" | "untracked";
+      before?: "unchanged" | "edited"; diff?: string; omitted?: "private" | "binary" | "large" }[];
+  }[];
+}
 export interface Environment {
+  assignment?: MissionAssignment;
+  suite?: MissionSuite;
+  testsAvailable?: boolean;
+  revision?: string;
+  reviewedAt?: string;
+  reviews?: MissionReview[];
+  reviewState?: MissionReview["action"] | "stale";
+  approvalBlock?: "no_suite" | "unverified" | "not_tested" | "running" | "failed" | "interrupted" | "stale";
+  cleanupPending?: boolean;
   id: string; project: string; feature: string; slug: string; composeProject: string;
   provider: "docker-compose" | "git"; host: string;
   mission?: string;
@@ -140,6 +171,7 @@ export interface Environment {
 }
 
 export interface EnvironmentPlan {
+  testsAvailable?: boolean;
   project: string; feature: string; mission?: string; profile: MissionProfile;
   repos: Pick<EnvironmentRepo, "name" | "source" | "ref" | "sha" | "branch" | "external" | "dirty" | "inputs">[];
   services: string[]; data: string[]; routes: Recipe["routes"]; resources: Recipe["resources"];
@@ -167,6 +199,9 @@ export interface EnvironmentsPort {
   identify?(here: string): Promise<string>;
   locate?(selector: { project?: string; mission?: string; here?: string }): Promise<Environment>;
   adopt?(project: string, options: { apply: boolean; corrections?: string }): Promise<AdoptionPreview>;
+  assign?(id: string, assignment: MissionAssignment, automatic?: boolean): Environment;
+  changes?(id: string): Promise<MissionChanges>;
+  review?(id: string, decision: Omit<MissionReview, "at">): Promise<Environment>;
   list(): Environment[];
   /** Optional: list with the scheduler probed once. Older hosts only offer list(). */
   listCurrent?(): Promise<Environment[]>;

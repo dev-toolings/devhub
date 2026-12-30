@@ -68,6 +68,27 @@ jobs:
       - name: Run tests
         run: bats tests
 
+  go:
+    name: Go tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/versionwatch
+    steps:
+      - uses: actions/checkout@v6
+
+      # The oldest Go that go.mod accepts. The module has no dependency to cache.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/versionwatch/go.mod
+          cache: false
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test ./...
+
   macos:
     name: macOS
     runs-on: macos-latest

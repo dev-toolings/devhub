@@ -96,7 +96,7 @@ test("initialize announces tools only, and a notification gets no answer", async
 test("tools are listed without their handlers and their errors come back as tool errors", async () => {
   const listed = (await call("tools/list"))!.result as { tools: Array<Record<string, unknown>> };
   expect(listed.tools.map((tool) => tool.name)).toEqual([
-    "projects_list", "feature_plan", "feature_create", "feature_status", "feature_handoff", "feature_start",
+    "projects_list", "feature_plan", "feature_create", "feature_status", "feature_handoff", "feature_submit", "feature_start",
     "feature_stop", "feature_retry", "feature_test", "feature_logs", "feature_exec", "feature_destroy",
     "project_action", "project_status", "project_logs", "exec",
   ]);
@@ -175,7 +175,7 @@ test("every ID-based feature tool denies foreign, legacy and unknown records bef
   const { host, received } = missionServices();
   const scoped = mcpTools(host, assignment);
   for (const [name, params] of [
-    ["feature_status", {}], ["feature_handoff", {}], ["feature_start", {}], ["feature_stop", {}],
+    ["feature_status", {}], ["feature_submit", {}], ["feature_handoff", {}], ["feature_start", {}], ["feature_stop", {}],
     ["feature_retry", {}], ["feature_test", {}], ["feature_logs", {}], ["feature_exec", { command: "true" }], ["feature_destroy", {}],
   ] as const) {
     const denied = await toolCall(scoped, name, { id: "missing", ...params });
@@ -318,4 +318,22 @@ test("missing and malformed feature arguments fail safely and handoff rejects am
   registry.push(environment("another-owned", assignment.project, assignment.mission));
   expect(await toolCall(scoped, "feature_handoff")).toMatchObject(toolError("ambiguous_mission"));
   expect(received).toEqual([]);
+});
+
+test("handoff claims the scoped mission and only permits submission", async () => {
+  const { host, own } = missionServices();
+  const calls: unknown[] = [];
+  host.environments!.assign = (id, value, automatic) => {
+    calls.push([id, value, automatic]);
+    return { ...own, assignment: value };
+  };
+  host.environments!.review = async (id, decision) => {
+    calls.push([id, decision]);
+    return own;
+  };
+  const tools = mcpTools(host, assignment, { name: "Agent A" });
+  expect(JSON.parse(body(await toolCall(tools, "feature_handoff"))).assignment.name).toBe("Agent A");
+  await toolCall(tools, "feature_submit", { id: "own", comment: "Ready" });
+  expect(await toolCall(tools, "feature_submit", { id: "own", action: "approve" })).toMatchObject({ result: { isError: true } });
+  expect(calls).toEqual([["own", { mode: "auto", name: "Agent A" }, true], ["own", { action: "submit", comment: "Ready" }]]);
 });

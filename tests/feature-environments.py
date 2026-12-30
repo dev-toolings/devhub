@@ -130,7 +130,7 @@ def main():
             env["DEVHUB_FEATURE_MAX_BUILDS"] = "5"
 
         docker_args = ["docker", "--host=unix:///var/run/docker.sock"]
-        main_stack = run([*docker_args, "ps", "-q", "--filter", "label=com.docker.compose.project=dev-infra"], env=env).stdout.split()
+        main_stack = run([*docker_args, "ps", "-q", "--filter", "label=com.docker.compose.project=devhub"], env=env).stdout.split()
         primary_url = None
         if not args.five:
             primary_file = root / "primary.json"
@@ -349,7 +349,7 @@ def main():
             if path.is_file():
                 assert path.stat().st_mode & 0o077 == 0, f"state file permissions are too broad: {path}"
         current_main_stack = set(run(["docker", "--host=unix:///var/run/docker.sock", "ps", "-q",
-                                      "--filter", "label=com.docker.compose.project=dev-infra"], env=env).stdout.split())
+                                      "--filter", "label=com.docker.compose.project=devhub"], env=env).stdout.split())
         assert set(main_stack) <= current_main_stack, "a previously running shared DevHub container stopped during the fixture"
     print(f"PASS: {len(labels)} concurrent features, distinct Git refs, databases, builds, previews, WebSocket and safe lifecycle")
 

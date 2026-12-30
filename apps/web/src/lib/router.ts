@@ -14,6 +14,11 @@ export interface Route {
   create?: boolean;
   tab?: MaintenanceTab;
   containerState?: ContainerState;
+  environmentId?: string;
+  missionProject?: string;
+  missionFilter?: string;
+  query?: string;
+  newMission?: boolean;
 }
 
 // SAFE_ID of src/catalog/index.ts (importing it would bundle bun:sqlite): a project registered before IDs had to be
@@ -28,7 +33,13 @@ export function parseRoute(pathname: string, search = ""): Route | undefined {
     const state = CONTAINER_STATES.find((item) => item === new URLSearchParams(search).get("state"));
     return { view: "containers", containerState: state ?? DEFAULT_CONTAINER_STATE };
   }
-  if (path === "/environments") return { view: "environments" };
+  const mission = path.match(/^\/environments(?:\/(ef-[a-f0-9]{32}))?$/);
+  if (mission) {
+    const params = new URLSearchParams(search);
+    return { view: "environments", environmentId: mission[1], query: params.get("q") || undefined,
+      missionProject: params.get("project") || undefined, missionFilter: params.get("filter") || undefined,
+      newMission: !mission[1] && params.get("new") === "1" };
+  }
   if (path === "/logs") return { view: "logs" };
   if (path === "/maintenance" || path === "/maintenance/scans") return { view: "maintenance", tab: "scans" };
   if (path === "/maintenance/versions") return { view: "maintenance", tab: "versions" };
@@ -42,6 +53,14 @@ export function parseRoute(pathname: string, search = ""): Route | undefined {
 }
 
 export function routePath(route: Route): string {
+  if (route.view === "environments") {
+    const params = new URLSearchParams();
+    if (route.missionProject) params.set("project", route.missionProject);
+    if (route.missionFilter) params.set("filter", route.missionFilter);
+    if (route.query) params.set("q", route.query);
+    if (route.newMission && !route.environmentId) params.set("new", "1");
+    return "/environments" + (route.environmentId ? "/" + route.environmentId : "") + (params.size ? "?" + params : "");
+  }
   if (route.create) return "/projects/new";
   if (route.view === "maintenance") {
     return route.tab === "scans" || !route.tab ? "/maintenance" : `/maintenance/${route.tab}`;

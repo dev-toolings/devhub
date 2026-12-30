@@ -1,6 +1,6 @@
 /** Check the real Compose parser and mission inputs. No build, pull or running services. */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Environment, Executor, MissionProfile } from "../packages/contracts/src";
@@ -15,7 +15,8 @@ import { execCommand } from "../apps/devhub/src/runtime/executor";
 const source = resolve(import.meta.dir, "../data/examples/agent-mission");
 const template = readRecipeFile(source + ".v1.json", "agent-mission");
 template.repositories.app!.path = source;
-const directory = mkdtempSync(join(tmpdir(), "devhub-config-"));
+// Match the canonical model paths required for private test data on macOS.
+const directory = mkdtempSync(join(realpathSync(tmpdir()), "devhub-config-"));
 const run: Executor = hostExecutor(async (argv, options) => {
   assert.equal(argv[0], "docker");
   assert.equal(argv[4], "compose");

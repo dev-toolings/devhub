@@ -119,6 +119,8 @@ export function EnvironmentCheckouts({ repos }: Pick<FeatureEnvironment, "repos"
                 )}
               </div>
               <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
+                <dt className="text-muted-foreground">{t("Path")}</dt>
+                <dd className="select-all break-all font-mono">{repo.path}</dd>
                 <dt className="text-muted-foreground">{t("Branch")}</dt>
                 <dd className="break-all font-mono">{repo.branch || t("Detached HEAD")}</dd>
                 <dt className="text-muted-foreground">{t("Commit")}</dt>

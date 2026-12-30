@@ -59,6 +59,7 @@ export function handoff(env: Environment) {
   const { id, project, feature, mission, profile, host, observed, desired, operation, observationError, repos, preview, idle, lastCheck } = env;
   return { id, project, feature, mission, profile: profile ?? "application", host, observed, desired,
     operation, observationError, repos, preview, idle, lastCheck,
+    assignment: env.assignment, suite: env.suite, revision: env.revision, review: env.reviews?.at(-1), reviewState: env.reviewState, approvalBlock: env.approvalBlock,
     retained: { branches: true, externalWorktrees: repos.filter((repo) => repo.external).map((repo) => repo.name),
       volumes: env.resources.volumes.map((volume) => volume.name), database: env.database } };
 }

@@ -8,7 +8,7 @@ import { missionId } from "../environments/profiles";
 import { publicChange, publicProject, publicSetupPlan } from "../public";
 import { resolveSelection } from "../operations/graph";
 import { logEvent, redactLogLine, redactText } from "../operations/logger";
-import { DevHubError, type AppServices, type ContainerLogLine, type CreateInput, type DockerCustom, type FollowHandle, type RemediationInput } from "@devhub/contracts";
+import { DevHubError, type AppServices, type ContainerLogLine, type CreateEnvironment, type CreateInput, type DockerCustom, type FollowHandle, type RemediationInput } from "@devhub/contracts";
 
 const PREFIX = "/api/v1";
 const DB_NAME = "api-auth.sqlite";
@@ -326,7 +326,7 @@ export function createApp(services: AppServices, options: ApiOptions): Hono<ApiE
     if (!env) return fail("environments_unavailable", "Feature environments are unavailable.", 503);
     return environmentJson(env.listCurrent ? await env.listCurrent() : env.list());
   });
-  app.post(`${PREFIX}/environments`, async (c) => {
+  const createOrPlan = async (c: Context<ApiEnv>, preview: boolean) => {
     const env = environmentService();
     if (!env) return fail("environments_unavailable", "Feature environments are unavailable.", 503);
     const body = await envBody(c, ["project", "feature", "refs", "branches", "idempotencyKey", "build", "mission", "profile", "newBranch"]);
@@ -340,10 +340,48 @@ export function createApp(services: AppServices, options: ApiOptions): Hono<ApiE
       || (key !== undefined && (!boundedString(key, 128) || !/^[A-Za-z0-9._:-]+$/.test(key)))) return fail("invalid_body", "Invalid feature environment request.", 400);
     if (body.idempotencyKey !== undefined && c.req.header("idempotency-key") && body.idempotencyKey !== c.req.header("idempotency-key")) return fail("invalid_idempotency_key", "Conflicting idempotency keys.", 400);
     if (!env.plan && (body.mission || body.newBranch || body.profile)) return fail("unsupported", "Update the DevHub host for mission support.", 409);
-    const result = await env.create({ project: body.project, feature: body.feature,
+    const input: CreateEnvironment = { project: body.project, feature: body.feature,
       ...(body.mission ? { mission: body.mission } : {}), ...(body.profile ? { profile: body.profile } : {}),
-      ...(body.newBranch ? { newBranch: body.newBranch } : {}), ...(body.refs ? { refs: body.refs as Record<string, string> } : {}), ...(body.branches ? { branches: body.branches as Record<string, string> } : {}), ...(key ? { idempotencyKey: key } : {}), build: body.build === true });
-    return environmentJson(result, 201);
+      ...(body.newBranch ? { newBranch: body.newBranch } : {}), ...(body.refs ? { refs: body.refs as Record<string, string> } : {}), ...(body.branches ? { branches: body.branches as Record<string, string> } : {}), ...(key ? { idempotencyKey: key } : {}), build: body.build === true };
+    if (preview) return env.plan ? environmentJson(await env.plan(input)) : fail("unsupported", "Update the DevHub host.", 409);
+    return environmentJson(await env.create(input), 201);
+  };
+  const path = "/api/v1/environments";
+  app.post(path, (c) => createOrPlan(c, false));
+  app.post(path + "/plan", (c) => createOrPlan(c, true));
+  app.post(path + "/adopt", async (c) => {
+    const env = environmentService();
+    if (!env?.adopt) return fail("unsupported", "Project adoption is unavailable.", 409);
+    const body = await envBody(c, ["project", "apply"]); if (body instanceof Response) return body;
+    if (!id(body.project) || typeof body.apply !== "boolean") return fail("invalid_body", "Choose a project and adoption mode.", 400);
+    const { project, applied, evidence, unresolved, recipe } = await env.adopt(body.project, { apply: body.apply });
+    return environmentJson({ project, applied, evidence, unresolved, services: recipe?.compose?.services, routes: recipe?.routes });
+  });
+  app.get(`${path}/:id/changes`, async (c) => {
+    const env = environmentService();
+    if (!env?.changes) return fail("unsupported", "Comparison is unavailable.", 409);
+    return environmentJson(await env.changes(c.req.param("id")));
+  });
+  app.post(`${path}/:id/assignment`, async (c) => {
+    const env = environmentService();
+    if (!env?.assign) return fail("unsupported", "Assignment is unavailable.", 409);
+    const body = await envBody(c, ["mode", "name"]); if (body instanceof Response) return body;
+    if ((body.mode !== "manual" && body.mode !== "auto") || (body.name !== null && (body.mode === "auto" ||
+      !boundedString(body.name, 80) || !body.name.trim()))) return fail("invalid_body", "Invalid assignment.", 400);
+    return environmentJson(env.assign(c.req.param("id"), { mode: body.mode, name: body.name }));
+  });
+  app.post(`${path}/:id/review`, async (c) => {
+    const env = environmentService();
+    if (!env?.review) return fail("unsupported", "Review is unavailable.", 409);
+    const body = await envBody(c, ["action", "revision", "comment"]); if (body instanceof Response) return body;
+    if ((body.action !== "approve" && body.action !== "changes" && body.action !== "submit") ||
+        ((body.action === "approve" || body.revision !== undefined) && (typeof body.revision !== "string" || !/^[a-f0-9]{64}$/.test(body.revision))) ||
+        ((body.action === "changes" || body.comment !== undefined) && (!boundedString(body.comment, 2000) || !body.comment.trim()))) {
+      return fail("invalid_body", "Check the decision, version and comment.", 400);
+    }
+    return environmentJson(await env.review(c.req.param("id"), {
+      action: body.action, revision: body.revision as string | undefined, comment: body.comment as string | undefined,
+    }));
   });
   app.get(`${PREFIX}/environments/recipes`, () => {
     const env = environmentService();

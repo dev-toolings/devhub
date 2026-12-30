@@ -5,7 +5,26 @@ During that initial step, no running container was recreated, no volume was remo
 modified. This is local development infrastructure; production deployments were
 not changed or queried.
 
-## Retained contract
+## Switch to devhub
+
+New installations use `devhub` regardless of the checkout directory. Run
+`devhub infra volumes` before any interruption. It checks all seven current keys
+(including PostgreSQL 17 and MariaDB), reports the physical names and checks
+container mounts, including stopped containers. Resolve any missing or ambiguous
+mapping first. Check a known data row in each store and note the active profiles.
+
+For an existing `dev-infra` stack, schedule a short outage. From the same checkout
+and with the same configuration, run
+`docker compose -p dev-infra --profile '*' -f compose.yml down` without any volume flags.
+Use `devhub up` (add `--with proxy` if previously active). The CLI selects the existing
+external volumes on every start. Use the CLI for subsequent starts. A bare Compose
+invocation uses the fresh installation defaults. Check `devhub ps`, mounts and known
+rows, then check again after a restart. If a check fails, stop the new stack with
+`devhub down` and restore the old one with
+`docker compose -p dev-infra --profile core --profile async -f compose.yml up -d`,
+including the proxy profile if needed. Never let both projects write at once.
+
+## Historical contract (October 2026)
 
 Eight containers: `infra-postgres`, `infra-mysql`, `infra-redis`,
 `infra-meilisearch`, `infra-mailpit`, `infra-adminer`, `infra-dozzle`,

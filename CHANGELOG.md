@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Create, assign and review missions from the project panel. Code missions
+  run tests on demand in the same checkout. Approval requires passing tests
+  on the exact revision under review, including local edits.
 - A recipe `origins` value can append a path to the route URL, for example
   `"MERCURE_PUBLIC_URL": "mercure/.well-known/mercure"`, so a service gets a
   full per-mission URL such as a Mercure hub.
@@ -123,6 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`devhub serve`, `devhub pair`) and a connected React control panel.
 
 ### Changed
+- The repository and shared Compose project default to `devhub`. Check
+  existing mounts with `devhub infra volumes` before switching.
 - Installation preserves customized shell shortcuts. Uninstall leaves edited
   shortcuts and installations owned by another checkout alone.
 - Docker health inspection now handles services without a health check on Docker 29.
@@ -222,8 +227,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used to stop the services and then fail before starting them again.
 - The shared PostgreSQL image builds on arm64, Apple Silicon included. pgvector failed to
   compile there, which stopped `devhub up`.
-- The CI also runs the backend and Bats tests on macOS, and builds the PostgreSQL image on
-  x86-64 and arm64.
+- The CI also runs the backend and Bats tests on macOS, builds the PostgreSQL image on
+  x86-64 and arm64, and runs the Go tests of `tools/versionwatch`.
 - Native callbacks find the Docker bridge gateway while docker0 has no carrier.
 - A literal `$` or `\` in a Compose file or a recipe variable reaches the container
   unchanged instead of doubled.
@@ -291,7 +296,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.claude/settings.json` with a devhub command allowlist.
 - Generated hub `Makefile` (project name baked in): `run`, `stop`, `status`,
   `ls`, `urls`, `add BRANCH=`, `rm SLUG=`, `logs`, `pull-main`,
-  `pr BRANCH=`; new dev-infra Makefile targets `adopt`, `wt-add`, `wt-rm`,
+  `pr BRANCH=`; new devhub Makefile targets `adopt`, `wt-add`, `wt-rm`,
   `wt-status`, `test`.
 - Multi runtime hardening: the override publishes only allocated ports
   (re-rendered on `wt add`/`wt rm` with container recreate) instead of the
@@ -307,7 +312,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Versioned release system: `VERSION` source of truth, `devhub version` command,
   `data/scripts/release.sh`, and the `Release` GitHub Actions workflow.
 
-[Unreleased]: https://github.com/dev-toolings/dev-infra/compare/v0.0.3...HEAD
-[0.0.3]: https://github.com/dev-toolings/dev-infra/compare/v0.0.2...v0.0.3
-[0.0.2]: https://github.com/dev-toolings/dev-infra/compare/v0.0.1...v0.0.2
-[0.0.1]: https://github.com/dev-toolings/dev-infra/releases/tag/v0.0.1
+[Unreleased]: https://github.com/dev-toolings/devhub/compare/v0.0.3...HEAD
+[0.0.3]: https://github.com/dev-toolings/devhub/compare/v0.0.2...v0.0.3
+[0.0.2]: https://github.com/dev-toolings/devhub/compare/v0.0.1...v0.0.2
+[0.0.1]: https://github.com/dev-toolings/devhub/releases/tag/v0.0.1
