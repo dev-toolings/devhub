@@ -318,7 +318,7 @@ export class Discovery implements DiscoveryPort {
           for (const { files, container } of matching) {
             const name = container.labels["com.docker.compose.project"];
             if (typeof name !== "string") continue;
-            if (["devhub", "dev-infra", "devhub-infra", "dev-shared-net"].includes(name) || name.startsWith("infra-")) fail("Protected DevHub Compose identity cannot be adopted", "unsafe_identity", 409);
+            if (["devhub", "devhub-infra", "dev-shared-net"].includes(name) || name.startsWith("infra-")) fail("Protected DevHub Compose identity cannot be adopted", "unsafe_identity", 409);
             if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name)) continue;
             identities.add(name);
             if (!files.length || JSON.stringify(files) === JSON.stringify(data.compose?.files)) observed.push(...container.ports);
@@ -404,7 +404,7 @@ export class Discovery implements DiscoveryPort {
     if (composeComponent) {
       composeName ??= composeComponent.compose?.projectName;
       if (!composeName) fail("Compose project identity is ambiguous; provide composeProjectName explicitly", "compose_identity_required", 409);
-      if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(composeName) || ["devhub", "dev-infra", "devhub-infra", "dev-shared-net"].includes(composeName) || composeName.startsWith("infra-")) fail("Compose project identity is reserved or invalid", "unsafe_identity", 409);
+      if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(composeName) || ["devhub", "devhub-infra", "dev-shared-net"].includes(composeName) || composeName.startsWith("infra-")) fail("Compose project identity is reserved or invalid", "unsafe_identity", 409);
     }
     const files: PlannedFile[] = [];
     const components = detection.components.map((component) => {

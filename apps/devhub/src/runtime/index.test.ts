@@ -264,7 +264,7 @@ test("comma-joined Compose labels keep multi-file config paths intact", async ()
 
 test("start refuses shared DevHub volumes and the Docker socket, and passes env files to Compose", async () => {
   for (const [model, message] of [
-    [{ services: { web: { volumes: [{ type: "volume", source: "pg" }] } }, volumes: { pg: { name: "dev-infra_infra_postgres_data", external: true } } }, "shared DevHub volumes"],
+    [{ services: { web: { volumes: [{ type: "volume", source: "pg" }] } }, volumes: { pg: { name: "devhub_infra_postgres_data", external: true } } }, "shared DevHub volumes"],
     [{ services: { web: { volumes: [{ type: "bind", source: "/var/run/docker.sock" }] } } }, "Docker socket"],
   ] as const) {
     const f = fixture();

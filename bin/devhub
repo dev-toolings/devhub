@@ -43,13 +43,8 @@ ensure_files() {
   [ -f "$ENV_FILE" ] || { echo "Env file not found: $ENV_FILE" >&2; exit 1; }
 }
 
-VOLUME_OVERRIDE=""
 dc() {
-  if [ -n "${VOLUME_OVERRIDE:-}" ]; then
-    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f - "$@" <<< "$VOLUME_OVERRIDE"
-  else
-    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
-  fi
+  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
 }
 
 ensure_network() {
@@ -83,43 +78,25 @@ compose_config() {
   COMPOSE_PROFILES="$ALL_PROFILES" dc config --format json
 }
 
-# Reuse the physical names without ever creating a missing legacy store.
+# Refuse to start when a shared container does not use its own DevHub volume.
 check_volumes() {
-  local volumes containers prefix=devhub mappings container key target name info previous
+  local volumes containers mappings container key target name info
   volumes="$(docker volume ls --format '{{.Name}}')"
   containers="$(docker ps -a --format '{{.Names}} {{.Label "com.docker.compose.project"}}')"
-  if grep -q '^dev-infra_infra_.*_data$' <<<"$volumes"; then
-    prefix=dev-infra
-    if grep -q '^devhub_infra_.*_data$' <<<"$volumes"; then
-      echo "Both shared volume sets exist. Check the mounts before switching." >&2
-      return 1
-    fi
-  elif [ "$1" != volumes ] && ! grep -q '^devhub_infra_.*_data$' <<<"$volumes" && ! grep -Eq '^infra-.* (dev-infra|devhub)$' <<<"$containers"; then
+  if [ "$1" != volumes ] && ! grep -Eq '^infra-.* devhub$' <<<"$containers"; then
     return 0
   fi
   mappings="$(compose_config | jq -er '.services[] | .container_name as $c | .volumes[]? | select(.type == "volume") | [$c,.source,.target] | @tsv')"
   while IFS=$'\t' read -r container key target; do
-    name="${prefix}_$key"
-    previous="$(awk -v c="$container" '$1==c {print $2}' <<<"$containers")"
-    if [ "$prefix" = dev-infra ] || [ -n "$previous" ]; then
+    name="devhub_$key"
+    if grep -Fxq "$container devhub" <<<"$containers"; then
       grep -Fxq "$name" <<<"$volumes" || { echo "Missing shared volume $name. Check the existing installation." >&2; return 1; }
-    fi
-    if [ -n "$previous" ]; then
       info="$(docker inspect --format '{{json .Mounts}}' "$container")"
       jq -e --arg name "$name" --arg target "$target" 'any(.[]; .Name == $name and .Destination == $target)' <<<"$info" >/dev/null ||
         { echo "Unexpected mount for $container at $target." >&2; return 1; }
     fi
     if [ "$1" = volumes ]; then echo "$container $target -> $name"; fi
   done <<<"$mappings"
-  if [ "$prefix" = dev-infra ]; then
-    VOLUME_OVERRIDE="$(jq -Rn '{volumes: [inputs | split("\t")[1] | {key:.,value:{name:("dev-infra_"+.),external:true}}] | from_entries}' <<<"$mappings")"
-    compose_config | jq -e '.name == "devhub" and all(.volumes[]; .external and (.name | startswith("dev-infra_")))' >/dev/null ||
-      { echo "Cannot confirm the legacy volume mapping." >&2; return 1; }
-  fi
-  if grep -Eq '^infra-.* dev-infra$' <<<"$containers"; then
-    echo "Old containers still own the service names. Follow docs/maintenance.md before switching." >&2
-    [ "$1" = volumes ] || return 1
-  fi
 }
 
 print_ports() {
@@ -293,7 +270,7 @@ cmd_help() {
 Usage: devhub <command> [options]
 
 Commands:
-  infra volumes                       Check legacy and current shared data mounts
+  infra volumes                       Check the shared data mounts
   up [--with profile[,profile]]        Start shared services (default: core,async)
   down                                Stop/remove shared services
   restart                             Restart shared services (core,async)

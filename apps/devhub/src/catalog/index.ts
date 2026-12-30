@@ -366,7 +366,7 @@ export class Catalog implements CatalogPort {
     for (const value of [compose.projectName,...compose.profiles,...compose.services]) if (typeof value !== "string" || !SELECTOR.test(value.toLowerCase()) || value !== value.toLowerCase()) error("Invalid Compose selector");
     if ([...compose.profiles,...compose.services].some((item) => !SELECTOR.test(item))) error("Invalid Compose selector");
     const name = normalizedComposeName(compose.projectName);
-    if (["devhub","dev-infra","devhub-infra","dev-shared-net"].includes(name) || name.startsWith("infra-")) error("Shared infrastructure Compose identity is forbidden", "unsafe_identity",403);
+    if (["devhub","devhub-infra","dev-shared-net"].includes(name) || name.startsWith("infra-")) error("Shared infrastructure Compose identity is forbidden", "unsafe_identity",403);
     const protectedNames = [this.infraDir,process.env.DEVHUB_DIR,join(resolve(process.env.HOME || homedir()),".local/share/devhub")].filter((x):x is string=>Boolean(x)).map((p)=>normalizedComposeName(basename(resolve(p))));
     if (protectedNames.includes(name)) error("Infrastructure Compose identity is forbidden", "unsafe_identity",403);
     if (component.argv) error("Compose components cannot define arbitrary argv");

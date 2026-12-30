@@ -231,11 +231,11 @@ CLI link and unmodified shortcut file. The optional source line in `~/.zshrc`
 can be removed manually. Running applications, user state, worktrees and volumes
 stay in place. Stop features you no longer want running before uninstalling.
 
-### Existing shared installations
+### Shared volumes
 
-The Compose project now defaults to `devhub`. Before switching, follow the
-[volume handover](docs/maintenance.md#switch-to-devhub) and run `devhub infra volumes`.
-Keep the existing volumes. Do not start a second stack against the same data.
+The shared stack is the Compose project `devhub`; its data lives in the `devhub_infra_*`
+volumes. `devhub infra volumes` lists them and [checks the mounts](docs/maintenance.md#shared-volumes).
+Do not start a second stack against the same data.
 
 ## Quick Start
 

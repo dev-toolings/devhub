@@ -17,7 +17,7 @@ const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const ID = /^[a-f0-9]{12,64}$/;
 const LOG_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const CONTAINER_LOG_TAIL = "300";
-const PROTECTED = new Set(["devhub", "dev-infra", "devhub-infra", "dev-shared-net"]);
+const PROTECTED = new Set(["devhub", "devhub-infra", "dev-shared-net"]);
 const TIME = { timeoutMs: 30_000, maxOutputBytes: 4 * 1024 * 1024 } as const;
 const READ = { timeoutMs: 10_000, maxOutputBytes: 4 * 1024 * 1024 } as const;
 const within = (path: string, root: string) => { const rel = relative(root, path); return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)); };

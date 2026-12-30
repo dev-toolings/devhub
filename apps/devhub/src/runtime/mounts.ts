@@ -35,7 +35,7 @@ function sameFile(a: string, b: string): boolean {
   try { const left = statSync(a), right = statSync(b); return left.dev === right.dev && left.ino === right.ino; } catch { return false; }
 }
 export function sharedVolumeName(name: string): boolean {
-  return /^(?:dev-infra|devhub|devhub-infra)_/.test(name) || /(?:^|_)infra_(?:postgres|mysql|mariadb|redis|meili|mailpit|rabbitmq)(?:_[a-z0-9_]+)?_data$/.test(name);
+  return /^(?:devhub|devhub-infra)_/.test(name) || /(?:^|_)infra_(?:postgres|mysql|mariadb|redis|meili|mailpit|rabbitmq)(?:_[a-z0-9_]+)?_data$/.test(name);
 }
 export function protectedHostPaths(stateDir: string): string[] {
   // Docker storage roots back every named volume, including the shared infra volumes, so they are protected as a whole.

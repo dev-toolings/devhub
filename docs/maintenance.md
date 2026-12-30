@@ -5,24 +5,12 @@ During that initial step, no running container was recreated, no volume was remo
 modified. This is local development infrastructure; production deployments were
 not changed or queried.
 
-## Switch to devhub
+## Shared volumes
 
-New installations use `devhub` regardless of the checkout directory. Run
-`devhub infra volumes` before any interruption. It checks all seven current keys
-(including PostgreSQL 17 and MariaDB), reports the physical names and checks
-container mounts, including stopped containers. Resolve any missing or ambiguous
-mapping first. Check a known data row in each store and note the active profiles.
-
-For an existing `dev-infra` stack, schedule a short outage. From the same checkout
-and with the same configuration, run
-`docker compose -p dev-infra --profile '*' -f compose.yml down` without any volume flags.
-Use `devhub up` (add `--with proxy` if previously active). The CLI selects the existing
-external volumes on every start. Use the CLI for subsequent starts. A bare Compose
-invocation uses the fresh installation defaults. Check `devhub ps`, mounts and known
-rows, then check again after a restart. If a check fails, stop the new stack with
-`devhub down` and restore the old one with
-`docker compose -p dev-infra --profile core --profile async -f compose.yml up -d`,
-including the proxy profile if needed. Never let both projects write at once.
+The shared stack is the Compose project `devhub`, whatever the checkout directory.
+Its data lives in the `devhub_infra_*` volumes. `devhub infra volumes` lists them
+and checks the mounts of existing containers, including stopped ones. `up` and
+`restart` run the same check and stop on a missing volume or an unexpected mount.
 
 ## Historical contract (October 2026)
 
@@ -31,14 +19,14 @@ Eight containers: `infra-postgres`, `infra-mysql`, `infra-redis`,
 `infra-rabbitmq`. Profiles remain `core` and `async`; both start by default.
 The network remains external `dev-shared-net`.
 
-| Existing volume | Container destination |
+| Volume key | Container destination |
 |---|---|
-| `dev-infra_infra_postgres_data` | `/var/lib/postgresql/data` |
-| `dev-infra_infra_mysql_data` | `/var/lib/mysql` |
-| `dev-infra_infra_redis_data` | `/data` |
-| `dev-infra_infra_meili_data` | `/meili_data` |
-| `dev-infra_infra_mailpit_data` | `/data` |
-| `dev-infra_infra_rabbitmq_data` | `/var/lib/rabbitmq` |
+| `infra_postgres_data` | `/var/lib/postgresql/data` |
+| `infra_mysql_data` | `/var/lib/mysql` |
+| `infra_redis_data` | `/data` |
+| `infra_meili_data` | `/meili_data` |
+| `infra_mailpit_data` | `/data` |
+| `infra_rabbitmq_data` | `/var/lib/rabbitmq` |
 
 Compose volume keys and project naming are unchanged. Existing host bindings,
 mount destinations and the shared network were compared with the running
